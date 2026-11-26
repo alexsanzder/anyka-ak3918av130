@@ -1,0 +1,3 @@
+*.ko
+rootfs.squashfs.*
+uImage.*

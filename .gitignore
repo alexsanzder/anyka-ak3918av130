@@ -1,0 +1,11 @@
+app-image/
+app.bin
+*.o
+flashcp_static
+motor_ctl
+motor_ctl_raw
+motor_init_test
+ptz_daemon
+mtdtool
+*.log
+__pycache__/

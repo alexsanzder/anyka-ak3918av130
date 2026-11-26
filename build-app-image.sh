@@ -1,0 +1,79 @@
+#!/bin/sh
+# build-app-image.sh - pack a flashable APP partition (squashfs) for the GP5.
+#
+# Base: stock APP from the dumped firmware (kernel modules, sensor confs,
+# Anyka runtime libs, load scripts). Replaced: the cloud daemon startup
+# runs our gp5_ipcd instead of /tmp/daemon @ipc.
+#
+# Usage: ./build-app-image.sh [stock-app-dir]
+#   stock-app-dir defaults to ./stock-app (extracted from THIS unit's own
+#   app_stock_backup.bin - its modules differ from the community dump)
+
+set -e
+
+STOCK=${1:-$(dirname $0)/stock-app}
+OUT=app-image
+IMG=app.bin
+
+test -d "$STOCK" || { echo "stock app dir not found: $STOCK"; exit 1; }
+test -x gp5_ipcd || { echo "run make first"; exit 1; }
+
+rm -rf $OUT
+cp -a "$STOCK" $OUT
+
+# install our app
+install -D -m 755 gp5_ipcd $OUT/bin/gp5_ipcd
+install -D -m 644 rtsp.ini $OUT/config/rtsp.ini
+install -D -m 600 wpa_supplicant.conf $OUT/config/wpa_supplicant.conf
+install -D -m 755 start.sh $OUT/ipcd/start.sh
+install -D -m 755 motor_ctl.sh $OUT/bin/motor_ctl
+install -D -m 755 motor_ctl $OUT/bin/motor_ctl_raw
+install -D -m 755 motor_test.sh $OUT/bin/motor_test.sh
+install -D -m 755 ptz_daemon $OUT/bin/ptz_daemon
+
+# install Anyka platform libs from the SDK (stock /app/lib only has GV wrappers;
+# gp5_ipcd links the plat/mpi/rtsp/app libs we built against)
+SDK_LIB=${SDK:-/home/alexsanzder/projects/AnyCloud39AV130_SDK_V1.03}/platform/lib
+for L in plat_common plat_mem plat_thread plat_log plat_osal mpi_venc plat_dbg \
+         plat_audio_detect rtsp_server app_its app_video plat_timer \
+         akaudiofilter akaudiocodec plat_vi plat_isp_sdk plat_vpss \
+         mpi_aenc plat_ai plat_vqe akmp3 akaac akamr; do
+    install -m 755 "$SDK_LIB/lib$L.so" $OUT/lib/lib$L.so
+done
+
+# repoint boot: app_init.sh runs /tmp/daemon @ipc -> run our start.sh instead
+sed -i 's|^\(/tmp/daemon @ipc\)$|#\1\n/app/ipcd/start.sh|' $OUT/init/app_init.sh
+grep -n "daemon @ipc\|ipcd/start" $OUT/init/app_init.sh
+
+# sensor load order: do NOT insmod the sensor in load_ak_driver.sh. The sensor
+# needs MCLK from ak_isp (camera_set_sclk csi0_sclk) before it answers I2C -
+# stock's daemon loads the sensor AFTER all ak modules. start.sh does it.
+python3 - <<'PYEOF'
+p = 'app-image/ak/load_ak_driver.sh'
+s = open(p).read()
+marker = '# gp5-firmware: sensor BEFORE ak_isp so the ISP probe binds it'
+if marker in s:
+    # remove a previously inserted block (up to the ak_isp guard line)
+    start = s.index(marker)
+    end = s.index('lsmod | grep "ak_isp" > /dev/null', start)
+    s = s[:start] + s[end:]
+    open(p, 'w').write(s)
+    print('load_ak_driver.sh: sensor block removed (start.sh loads it)')
+else:
+    print('load_ak_driver.sh: clean, sensor loads from start.sh')
+PYEOF
+
+# pack: match stock app image parameters exactly (squashfs 4.0, xz, 64K blocks)
+# xz with explicit 64K dict: the kernel 4.4 xz_dec fails on some blocks when
+# mksquashfs picks larger dictionaries (defaults drifted with newer mksquashfs).
+# Small dict = every block self-contained, always decodable. (-noI/-noD not set.)
+mksquashfs $OUT $IMG -noappend -comp xz -b 65536 -Xdict-size 65536 -all-root
+
+SIZE=$(stat -c %s $IMG)
+MAX=4845568
+echo "image: $IMG ($SIZE bytes, partition max $MAX)"
+if [ "$SIZE" -gt "$MAX" ]; then
+    echo "ERROR: image exceeds APP partition size"
+    exit 1
+fi
+echo OK

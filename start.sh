@@ -1,0 +1,95 @@
+#!/bin/sh
+# gp5-firmware: replaces the stock cloud daemon (/tmp/daemon @ipc).
+# Runs the local RTSP camera app. Called from /app/init/app_init.sh.
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/app/bin
+export LD_LIBRARY_PATH=/lib:/app/lib
+
+CONF=/app/config/rtsp.ini
+
+# --- Wi-Fi credentials -------------------------------------------------------
+# /conf (jffs2, writable, survives reflashes) takes priority, so changing
+# networks (e.g. the van router) only needs a new /conf/gp5_wifi.conf —
+# no reflash. Fall back to the credentials baked into the image.
+WPA_CONF=/app/config/wpa_supplicant.conf
+[ -f /conf/gp5_wifi.conf ] && WPA_CONF=/conf/gp5_wifi.conf
+
+# --- Wi-Fi bring-up ----------------------------------------------------------
+# ATBM6132 driver (fullmac); insmod -> wlan0 -> wpa_supplicant -> udhcpc.
+WIFI_KO=/app/drivers/atbm6132c_wifi_usb.ko
+mkdir -p /var/run/wpa_supplicant
+if [ -f "$WPA_CONF" ]; then
+    [ -d /sys/class/net/wlan0 ] || insmod $WIFI_KO 2>/dev/null
+    sleep 1
+    if [ -d /sys/class/net/wlan0 ]; then
+        ifconfig wlan0 up
+        wpa_supplicant -B -i wlan0 -c $WPA_CONF -P /var/run/wpa_supplicant.pid
+        udhcpc -i wlan0 -b -p /var/run/udhcpc.pid
+    else
+        echo "gp5: wlan0 did not appear after insmod" >&2
+    fi
+fi
+
+# --- sensor driver -----------------------------------------------------------
+# Stock's load_ak_driver.sh has sensor_drin.sh COMMENTED OUT (line 57): the
+# stock cloud daemon loaded the sensor in-process, AFTER ak_isp had started
+# MCLK (sensor needs MCLK before it answers I2C). start.sh runs late enough.
+# This unit has SC3A3F (I2C 0x30). Load sc3a3f first; fall back to others
+# in case the image is used on a different sensor batch unit.
+SENSOR_KO_DIR=/app/ak/modules
+for S in sensor_sc3a3f sensor_sc3b2aq sensor_sc3336; do
+    if grep -q "$S" /proc/modules 2>/dev/null; then break; fi
+    echo "gp5: insmod $S (addr 0x30)"
+    insmod $SENSOR_KO_DIR/$S.ko check_id=1 SENSOR_I2C_ADDR=0x30 2>&1
+    sleep 1
+done
+echo "=== gp5: loaded sensor modules ==="
+grep sensor /proc/modules 2>&1
+
+# --- PTZ motor driver --------------------------------------------------------
+# gv_step_motor.ko: misc device /dev/gv-motor, ioctl base 0x40044D6E (11 cmds).
+# GPIO sequences confirmed from /conf/factory.json: "0,1,2,3" for both H and V.
+# TMI8152B motor driver chip enable: GPIO 46 (gv-gpio ioctl 0x4004476e, flags=3).
+# motor_ctl in /app/bin/ drives pan/tilt. Direction=1=move, 0=stop.
+# Homing takes ~8s. Pan: 4038 steps=355deg. Tilt: 967 steps=85deg.
+# Non-fatal: PTZ must never block RTSP video.
+MOTOR_KO=/app/drivers/gv_step_motor.ko
+if [ -f "$MOTOR_KO" ] && ! grep -q gv_step_motor /proc/modules 2>/dev/null; then
+    echo "gp5: insmod gv_step_motor gpioV=0,1,2,3 gpioH=0,1,2,3"
+    insmod $MOTOR_KO g_motor_gpioV_seq=0,1,2,3 g_motor_gpioH_seq=0,1,2,3 2>&1 \
+        || echo "gp5: motor insmod failed (non-fatal)"
+    sleep 1
+    echo "gp5: motor node: $(ls /dev/gv-motor 2>/dev/null || echo not found)"
+fi
+
+# --- dev shell ---------------------------------------------------------------
+# telnetd gives a PASSWORDLESS root shell on port 23.
+# ON by default for dev (isolated VLAN). For the van: either
+#   a) touch /conf/gp5_telnet_disable  — disables it permanently, or
+#   b) it stays on (van router has no external access to port 23 anyway).
+# Remote firmware updates work without FTDI: mount SD card, then:
+#   mtd write /mnt/app.bin app    (or: dd if=/mnt/app.bin of=/dev/mtdblock4)
+if [ ! -f /conf/gp5_telnet_disable ]; then
+    echo "gp5: telnetd started (disable with touch /conf/gp5_telnet_disable)"
+    telnetd -l /bin/sh 2>/dev/null &
+fi
+
+# --- PTZ daemon --------------------------------------------------------------
+# ptz_daemon keeps /dev/gv-motor open for the camera's lifetime, homes both
+# motors once at boot, then accepts commands via /tmp/ptz_cmd named pipe.
+# Protocol: echo "pan 90" > /tmp/ptz_cmd   (angle 0-355)
+#           echo "tilt 30" > /tmp/ptz_cmd  (angle 0-85)
+#           echo "home"    > /tmp/ptz_cmd  (rehome)
+#           cat /tmp/ptz_pos               (read current position)
+# Gate: PTZ stays OFF by default until the enable-pin question is settled
+# (GPIO 46 turned out to be a SPI flash pin). Enable with:
+#   touch /conf/gp5_ptz_enable && reboot
+if [ -f /conf/gp5_ptz_enable ] && [ -f /app/bin/ptz_daemon ]; then
+    echo "gp5: starting ptz_daemon (enabled via /conf/gp5_ptz_enable)"
+    busybox setsid /app/bin/ptz_daemon >> /var/log/ptz_daemon.log 2>&1 &
+else
+    echo "gp5: ptz_daemon not started (no /conf/gp5_ptz_enable)"
+fi
+
+# --- camera app --------------------------------------------------------------
+/app/bin/gp5_ipcd -i $CONF &
+echo $! > /var/run/gp5_ipcd.pid
