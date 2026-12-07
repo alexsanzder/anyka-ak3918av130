@@ -16,9 +16,9 @@ import threading
 import urllib.parse
 import os
 
-CAM_HOST = '10.129.3.194'
+CAM_HOST = os.environ.get('GP5_HOST', '10.129.3.252')
 CAM_PORT = 23
-SERVE_PORT = 8080
+SERVE_PORT = int(os.environ.get('PTZ_PORT', '8080'))
 GO2RTC_URL = 'http://localhost:1984'
 
 HTML = """<!DOCTYPE html>
@@ -33,7 +33,7 @@ HTML = """<!DOCTYPE html>
   h1 { padding: 12px 16px; font-size: 16px; color: #aaa; border-bottom: 1px solid #333; }
   .layout { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 16px; }
   .video-wrap { width: 100%; max-width: 720px; aspect-ratio: 16/9; background: #000; border-radius: 8px; overflow: hidden; position: relative; }
-  .video-wrap img { width: 100%; height: 100%; object-fit: contain; }
+  .video-wrap iframe, .video-wrap img { width: 100%; height: 100%; object-fit: contain; }
   .video-wrap .overlay { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,.6); padding: 4px 8px; border-radius: 4px; font-size: 12px; }
   .controls { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; justify-content: center; }
   .dpad { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(3, 56px); gap: 4px; }
@@ -54,26 +54,26 @@ HTML = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<h1>GP5 · 10.129.3.194 · PTZ Control</h1>
+<h1>GP5 · PTZ Control</h1>
 <div class="layout">
   <div class="stream-select">
-    <button class="active" onclick="setStream('gp5_main',this)">Main 1080p</button>
-    <button onclick="setStream('gp5_sub',this)">Sub 360p</button>
+    <button class="active" onclick="setStream('gp5b_main',this)">Main 1080p</button>
+    <button onclick="setStream('gp5b_sub',this)">Sub 360p</button>
   </div>
   <div class="video-wrap">
-    <img id="stream" src="" alt="stream">
+    <iframe id="stream" src="" style="width:100%;height:100%;border:0" allow="autoplay"></iframe>
     <div class="overlay" id="fps">●</div>
   </div>
   <div class="controls">
     <div class="dpad">
       <button class="empty"></button>
-      <button onclick="move('tilt',-15)" title="Tilt up">▲</button>
+      <button onclick="move('tilt',+15)" title="Tilt up">▲</button>
       <button class="empty"></button>
       <button onclick="move('pan',-15)" title="Pan left">◀</button>
       <button class="home" onclick="sendCmd('home')" title="Home">⌂</button>
       <button onclick="move('pan',+15)" title="Pan right">▶</button>
       <button class="empty"></button>
-      <button onclick="move('tilt',+15)" title="Tilt down">▼</button>
+      <button onclick="move('tilt',-15)" title="Tilt down">▼</button>
       <button class="empty"></button>
     </div>
     <div class="sliders">
@@ -98,14 +98,14 @@ HTML = """<!DOCTYPE html>
   </div>
 </div>
 <script>
-let currentStream = 'gp5_main';
+let currentStream = 'gp5b_main';
 let currentPan = 177, currentTilt = 42;
 
 function setStream(name, btn) {
   currentStream = name;
   document.querySelectorAll('.stream-select button').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
-  document.getElementById('stream').src = `http://localhost:1984/api/stream.mjpeg?src=${name}`;
+  document.getElementById('stream').src = `http://${location.hostname}:1984/stream.html?src=${name}&mode=webrtc,mse`;
 }
 
 function move(axis, delta) {
@@ -141,7 +141,7 @@ function pollPos() {
 }
 
 // start stream + poll position
-setStream('gp5_main', document.querySelector('.stream-select button'));
+setStream('gp5b_main', document.querySelector('.stream-select button'));
 setInterval(pollPos, 2000);
 pollPos();
 </script>
@@ -243,8 +243,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
 
 if __name__ == '__main__':
-    # reload go2rtc config
-    os.system('cd /home/alexsanzder/projects/hub-video-staging && docker compose restart go2rtc 2>/dev/null &')
     print(f'GP5 PTZ Control UI: http://localhost:{SERVE_PORT}')
     print(f'Stream via go2rtc: {GO2RTC_URL}')
     print('Ctrl+C to stop')

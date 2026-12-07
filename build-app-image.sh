@@ -52,7 +52,12 @@ done
 # Verified live on unit 2: 2304x1296 H.264 at ~20 fps with the SDK trio.
 SDK_KO=${SDK:-/home/alexsanzder/projects/AnyCloud39AV130_SDK_V1.03}/os/driver/external
 if ! cmp -s "$SDK_KO/ak_venc_adapter.ko" $OUT/ak/modules/ak_venc_adapter.ko; then
-    for M in ak_isp ak_venc_adapter ak_venc_bridge; do
+    # KEEP_STOCK_ISP=1: keep the unit's own ak_isp (only swap the encoder pair).
+    # Testing on unit 2: the SDK ak_isp 1.0.16 with the unit's older sensor
+    # driver/tuning file is the suspect for comb lines in the last ~110 output rows.
+    SWAP="ak_isp ak_venc_adapter ak_venc_bridge"
+    [ "${KEEP_STOCK_ISP:-0}" = 1 ] && SWAP="ak_venc_adapter ak_venc_bridge"
+    for M in $SWAP; do
         install -m 644 "$SDK_KO/$M.ko" $OUT/ak/modules/$M.ko
         echo "replaced $M.ko with the SDK V1.03 build"
     done

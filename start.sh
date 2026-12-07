@@ -99,11 +99,19 @@ fi
 #   touch /conf/gp5_ptz_enable && reboot
 if [ -f /conf/gp5_ptz_enable ] && [ -f /app/bin/ptz_daemon ]; then
     echo "gp5: starting ptz_daemon (enabled via /conf/gp5_ptz_enable)"
-    busybox setsid /app/bin/ptz_daemon >> /var/log/ptz_daemon.log 2>&1 &
+    mkdir -p /var/log   # stock rootfs has no /var/log; without it the redirect fails and the daemon never starts
+    busybox setsid /app/bin/ptz_daemon >> /var/log/ptz_daemon.log 2>&1 < /dev/null &
 else
     echo "gp5: ptz_daemon not started (no /conf/gp5_ptz_enable)"
 fi
 
 # --- camera app --------------------------------------------------------------
+# image settings (read by gp5_tweaks.c)
+# 3DNR buffer: without it the SDK warns "3DNR yuv size out of range" (2304x1296 -> Y 1458 KB)
+export GP5_3DNR_KB=1458
+[ -f /conf/gp5_3dnr_off ] && export GP5_3DNR_KB=0
+# 180-degree rotation is the default (the GP5 head mounts the sensor upside down);
+# touch /conf/gp5_rotate_off to disable
+if [ ! -f /conf/gp5_rotate_off ]; then export GP5_FLIP=1 GP5_MIRROR=1; fi
 /app/bin/gp5_ipcd -i $CONF &
 echo $! > /var/run/gp5_ipcd.pid
