@@ -24,7 +24,7 @@ LIBS = -Xlinker "-(" \
 
 LDFLAGS_EXTRA = -L$(SDK)/platform/lib
 
-OBJS = aas_ini_parser.o ak_rtsp_server_sample.o ak_rtsp_stream.o
+OBJS = aas_ini_parser.o ak_rtsp_server_sample.o ak_rtsp_stream.o gp5_tweaks.o
 
 all: $(PROJ)
 

@@ -28,3 +28,4 @@ ak_circular_buffer.h
 ak_rtsp_server.h
 ak_rtsp_server_sample.c
 ak_rtsp_stream.c
+screg
