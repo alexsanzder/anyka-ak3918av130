@@ -44,6 +44,20 @@ for L in plat_common plat_mem plat_thread plat_log plat_osal mpi_venc plat_dbg \
     install -m 755 "$SDK_LIB/lib$L.so" $OUT/lib/lib$L.so
 done
 
+# Encoder/ISP drivers must match the SDK V1.03 libs gp5_ipcd links
+# (libmpi_venc V3.0.02 needs ak_venc_adapter V2.0.16). Older production batches
+# (unit 2: ak_isp 1.0.12, ak_venc_adapter V2.0.13, ak_venc_bridge 2.0.06) lack an
+# ioctl the lib uses ("venc_adaper_ioctl: cmd 1080317646 not found" -> "open venc
+# failed"). If the unit's adapter differs from the SDK's, ship the SDK trio.
+# Verified live on unit 2: 2304x1296 H.264 at ~20 fps with the SDK trio.
+SDK_KO=${SDK:-/home/alexsanzder/projects/AnyCloud39AV130_SDK_V1.03}/os/driver/external
+if ! cmp -s "$SDK_KO/ak_venc_adapter.ko" $OUT/ak/modules/ak_venc_adapter.ko; then
+    for M in ak_isp ak_venc_adapter ak_venc_bridge; do
+        install -m 644 "$SDK_KO/$M.ko" $OUT/ak/modules/$M.ko
+        echo "replaced $M.ko with the SDK V1.03 build"
+    done
+fi
+
 # repoint boot: app_init.sh runs /tmp/daemon @ipc -> run our start.sh instead
 sed -i 's|^\(/tmp/daemon @ipc\)$|#\1\n/app/ipcd/start.sh|' $OUT/init/app_init.sh
 grep -n "daemon @ipc\|ipcd/start" $OUT/init/app_init.sh
