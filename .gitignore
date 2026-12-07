@@ -9,3 +9,22 @@ ptz_daemon
 mtdtool
 *.log
 __pycache__/
+app-*.bin
+gp5_ipcd
+# per-unit data, vendor blobs and secrets: never commit
+unit2/
+stock-app/
+wpa_supplicant.conf
+*.conf
+uboot_env.bin
+uImage*
+rootfs*
+openipc/
+make_openipc_env.py
+docs/mac-agent-prompt-gp5b-ram-trial.md
+# Anyka SDK sample sources (gp5_ipcd is built from them): proprietary, not redistributed
+aas_ini_parser.*
+ak_circular_buffer.h
+ak_rtsp_server.h
+ak_rtsp_server_sample.c
+ak_rtsp_stream.c

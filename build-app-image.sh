@@ -5,15 +5,18 @@
 # Anyka runtime libs, load scripts). Replaced: the cloud daemon startup
 # runs our gp5_ipcd instead of /tmp/daemon @ipc.
 #
-# Usage: ./build-app-image.sh [stock-app-dir]
-#   stock-app-dir defaults to ./stock-app (extracted from THIS unit's own
-#   app_stock_backup.bin - its modules differ from the community dump)
+# Usage: ./build-app-image.sh [stock-app-dir] [image-name]
+#   stock-app-dir: the APP partition of the unit being flashed, unsquashed
+#   (default ./stock-app = unit 1). Each unit must use ITS OWN stock app:
+#   kernel modules and sensor drivers differ between production batches
+#   (unit 1: SC3A3F, unit 2: SC3336 + a different ak_isp/ak_hcd build).
+#   image-name defaults to app.bin.
 
 set -e
 
 STOCK=${1:-$(dirname $0)/stock-app}
 OUT=app-image
-IMG=app.bin
+IMG=${2:-app.bin}
 
 test -d "$STOCK" || { echo "stock app dir not found: $STOCK"; exit 1; }
 test -x gp5_ipcd || { echo "run make first"; exit 1; }
