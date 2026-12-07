@@ -10,12 +10,17 @@
  *   GP5_FLIP     1 = vertical flip      (camera mounted upside down)
  *   GP5_MIRROR   1 = horizontal mirror  (flip+mirror = 180 degree rotation)
  */
+#ifndef __CHIP_AK3918AV130_SERIES
+#define __CHIP_AK3918AV130_SERIES
+#endif
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 
+#include "ak_common.h"
+#include "ak_vpss.h"
 /* prototypes from SDK ak_vi.h / ak_vpss.h (ak_vpss.h needs a long include chain) */
 int ak_vi_set_dev_3DNR_YUVsize(int dev_id, const int y_size, const int u_size, const int v_size);
-int ak_vpss_switch_flip_mirror(int dev, int flip_en, int mirror_en);
 
 static int env_int(const char *name)
 {
@@ -47,6 +52,18 @@ void gp5_vi_post_enable(int dev_id)
 {
     int flip = env_int("GP5_FLIP") ? 1 : 0;
     int mirror = env_int("GP5_MIRROR") ? 1 : 0;
+    /* GP5_TNR=0 disables the ISP temporal noise reduction (3DNR) */
+    if (getenv("GP5_TNR")) {
+        static struct vpss_isp_3d_nr_attr a;
+        int i, en = atoi(getenv("GP5_TNR")) ? 1 : 0;
+        int r1 = ak_vpss_get_3d_nr_attr(dev_id, &a), r2;
+        printf("gp5: 3dnr mode=%d manual.tnr_enable=%d refFmt=%d\n", a._3d_nr_mode,
+               a.manual_3d_nr.tnr_enable, a.manual_3d_nr.tnr_refFrame_format);
+        a.manual_3d_nr.tnr_enable = en;
+        for (i = 0; i < 16; i++) a.linkage_3d_nr[i].tnr_enable = en;
+        r2 = ak_vpss_set_3d_nr_attr(dev_id, &a);
+        printf("gp5: TNR=%d get %d set %d\n", en, r1, r2);
+    }
     if (flip || mirror) {
         int ret = ak_vpss_switch_flip_mirror(dev_id, flip, mirror);
         printf("gp5: flip=%d mirror=%d -> ret %d\n", flip, mirror, ret);
