@@ -40,7 +40,12 @@ for S in sc3a3f sc3336; do
     [ -f $SENSOR_KO_DIR/sensor_$S.ko ] || continue
     dmesg -c > /dev/null
     echo "gp5: insmod sensor_$S (addr 0x30)"
-    if insmod $SENSOR_KO_DIR/sensor_$S.ko check_id=1 SENSOR_I2C_ADDR=0x30 2>&1 \
+    # SC3336: the stock app loads it with SENSOR_ID=0x2B3A, which selects the
+    # driver's centred 1920x1080 crop mode ("sc3336crop"); full 2304x1296 gives
+    # comb/stripe artifacts in the margins on this ISP. See docs/stock-ipc-re.md.
+    EXTRA=""
+    [ $S = sc3336 ] && EXTRA="SENSOR_ID=0x2B3A"
+    if insmod $SENSOR_KO_DIR/sensor_$S.ko check_id=1 SENSOR_I2C_ADDR=0x30 $EXTRA 2>&1 \
             && ! dmesg | grep -qi "match fail"; then
         SENSOR=$S
         break
@@ -52,8 +57,14 @@ echo "gp5: sensor = ${SENSOR:-NONE}"
 # rtsp.ini names the ISP tuning file; point it at the detected sensor's.
 CONF=/tmp/rtsp.ini
 ISP=/app/ak/sensor/isp_${SENSOR}_mipi_2lane_av130.conf
+SIZE=""
+if [ "$SENSOR" = sc3336 ]; then
+    # crop mode reports sensor id 0x2b3a -> stock tuning file for it, 1080p main
+    ISP=/app/ak/sensor/isp_sc2b3ak_mipi_2lane_av130.conf
+    SIZE="s/^width\( *\)= 2304/width\1= 1920/; s/^height\( *\)= 1296/height\1= 1080/;"
+fi
 if [ -n "$SENSOR" ] && [ -f "$ISP" ]; then
-    sed "s|^isp_conf = .*|isp_conf = $ISP|" /app/config/rtsp.ini > $CONF
+    sed "$SIZE s|^isp_conf = .*|isp_conf = $ISP|" /app/config/rtsp.ini > $CONF
 else
     cp /app/config/rtsp.ini $CONF
 fi
@@ -107,11 +118,16 @@ fi
 
 # --- camera app --------------------------------------------------------------
 # image settings (read by gp5_tweaks.c)
-# 3DNR buffer: without it the SDK warns "3DNR yuv size out of range" (2304x1296 -> Y 1458 KB)
-export GP5_3DNR_KB=1458
-[ -f /conf/gp5_3dnr_off ] && export GP5_3DNR_KB=0
-# 180-degree rotation is the default (the GP5 head mounts the sensor upside down);
-# touch /conf/gp5_rotate_off to disable
-if [ ! -f /conf/gp5_rotate_off ]; then export GP5_FLIP=1 GP5_MIRROR=1; fi
+# 3DNR buffer: without it the SDK warns "3DNR yuv size out of range" (2304x1296: Y 1458 KB minimum; 1458 gives isp_3d_dma_overflow, use 2916)
+# SC3336 crop mode: like stock, no 3DNR sizing and no ISP flip (the crop
+# table already outputs the image upright). Other sensors keep the old defaults.
+if [ "$SENSOR" = sc3336 ]; then
+    export GP5_3DNR_KB=0 GP5_FLIP=0 GP5_MIRROR=0
+else
+    export GP5_3DNR_KB=2916
+    [ -f /conf/gp5_3dnr_off ] && export GP5_3DNR_KB=0
+    # 180-degree rotation (touch /conf/gp5_rotate_off to disable)
+    if [ ! -f /conf/gp5_rotate_off ]; then export GP5_FLIP=1 GP5_MIRROR=1; fi
+fi
 /app/bin/gp5_ipcd -i $CONF &
 echo $! > /var/run/gp5_ipcd.pid
