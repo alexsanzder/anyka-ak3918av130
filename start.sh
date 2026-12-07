@@ -129,5 +129,10 @@ else
     # 180-degree rotation (touch /conf/gp5_rotate_off to disable)
     if [ ! -f /conf/gp5_rotate_off ]; then export GP5_FLIP=1 GP5_MIRROR=1; fi
 fi
+# day/night (IR-cut + IR LEDs + ISP night mode), see gp5_daynight.c:
+# auto (default) | day | night | off  - boot default from /conf/gp5_daynight,
+# runtime override: echo night > /tmp/gp5_daynight
+export GP5_DAYNIGHT=auto
+[ -f /conf/gp5_daynight ] && export GP5_DAYNIGHT=$(cat /conf/gp5_daynight)
 /app/bin/gp5_ipcd -i $CONF &
 echo $! > /var/run/gp5_ipcd.pid

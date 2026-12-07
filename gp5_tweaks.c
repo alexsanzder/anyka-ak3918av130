@@ -22,6 +22,8 @@
 /* prototypes from SDK ak_vi.h / ak_vpss.h (ak_vpss.h needs a long include chain) */
 int ak_vi_set_dev_3DNR_YUVsize(int dev_id, const int y_size, const int u_size, const int v_size);
 
+void gp5_daynight_start(int dev_id);
+
 static int env_int(const char *name)
 {
     const char *v = getenv(name);
@@ -67,7 +69,7 @@ void gp5_vi_post_enable(int dev_id)
     if (flip || mirror) {
         int ret = ak_vpss_switch_flip_mirror(dev_id, flip, mirror);
         printf("gp5: flip=%d mirror=%d -> ret %d\n", flip, mirror, ret);
-    }
+    }    gp5_daynight_start(dev_id);
 }
 
 /* GP5_CROP="left,top,width,height" in sensor (pre-flip) coordinates, e.g. to
