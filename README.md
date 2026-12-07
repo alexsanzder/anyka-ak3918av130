@@ -1,4 +1,4 @@
-# Anyka AK3918AV130 — Custom firmware & OpenIPC port
+# Anyka AK3918AV130 — Custom firmware
 
 Custom cloud-free firmware for the GNCC GP5 PTZ camera (Anyka AK3918AV130 SoC),
 with local RTSP streaming, full PTZ motor control, and Wi-Fi OTA updates.
@@ -9,7 +9,6 @@ Part of the [Renewvan](https://github.com/renewvan) project.
 - **Local RTSP** — 2304x1296 H.264 + G.711A audio on port 554, no cloud
 - **PTZ** — absolute pan/tilt via named pipe, homed at boot, accurate to ±1 degree
 - **Wi-Fi OTA** — full reflash over telnet + HTTP, no serial cable, no disassembly
-- **OpenIPC AV130** — first confirmed buildable OpenIPC image for this chip (see `openipc/`)
 
 ## Hardware
 
@@ -17,7 +16,7 @@ Part of the [Renewvan](https://github.com/renewvan) project.
 |---|---|
 | SoC | Anyka AK3918AV130 (ARM926EJ-S, 64MB DDR2) |
 | Flash | ZB25VQ64 — 8MB SPI NOR |
-| Sensor | SmartSens SC3A3F — 2304x1296 MIPI CSI-2 |
+| Sensor | varies by batch, I2C 0x30, 2304x1296 MIPI CSI-2: SC3A3F (unit 1) or SC3336 (unit 2, chip ID 0xcc41) — `start.sh` detects which |
 | Wi-Fi | ATBM6132 5GHz |
 | Motors | 2x stepper via TMI8152B driver, gv_step_motor.ko |
 | Camera | GNCC GP5 (retail: `GP5_A10S14A5`) |
@@ -56,8 +55,8 @@ Live fix without reboot — restore mux via `/dev/mem`:
 /tmp/mtdtool poke32 /dev/mem 0x08000188 0x1b492480
 ```
 
-This tripped every OTA flash attempt until the root cause was found. Any OpenIPC
-port that uses GPIO 46 for PTZ will reproduce this.
+This tripped every OTA flash attempt until the root cause was found. Any port
+that uses GPIO 46 for PTZ will reproduce this.
 
 ### gv_step_motor ioctl ABI (verified end-to-end)
 
@@ -81,11 +80,16 @@ Limits on this unit: pan 4038 steps (355 degrees), tilt 967 steps (85 degrees).
 No external enable pin needed — `libgv_ipc.so` id-to-gpio table (id=23->gpio=46)
 is a red herring; that is the flash clock pin.
 
-### SC3A3F sensor
+### Sensors differ per production batch
 
-I2C address `0x30`, 2304x1296, MIPI 2-lane. ISP config:
-`isp_sc3a3f_mipi_2lane_av130.conf`. The `.ko` is added to the OpenIPC
-`anyka-osdrv-ak3918av130` package in this repo.
+Same retail model, different sensors at I2C `0x30` (2304x1296, MIPI 2-lane):
+SC3A3F on one unit, SC3336 (ID `0xcc41` at reg `0x3107`) on another. The vendor
+sensor modules `insmod` successfully even when `check_id=1` rejects the chip, so
+judge a match by the kernel log (`<name>_match fail`), never by the exit code.
+`start.sh` tries each module that the unit's stock app ships and points
+`rtsp.ini` at the matching `isp_<sensor>_mipi_2lane_av130.conf`. Always build
+the APP image from the unit's OWN stock app partition (`build-app-image.sh
+<stock-app-dir> <image>`): modules differ between batches.
 
 ## OTA flash procedure
 
@@ -129,31 +133,6 @@ cat /tmp/ptz_pos
 touch /conf/gp5_ptz_enable && reboot
 ```
 
-## OpenIPC AV130 build
-
-This repo contains the first confirmed buildable and bootable OpenIPC image for the
-AK3918AV130 chip. Build from [OpenIPC/firmware](https://github.com/OpenIPC/firmware):
-
-```sh
-# Add SC3A3F sensor module to the upstream osdrv package
-cp openipc/sensor_sc3a3f.ko \
-  <openipc-firmware>/general/package/anyka-osdrv-ak3918av130/files/kmod/
-
-# Build
-cd <openipc-firmware>
-make BOARD=ak3918av130_lite
-```
-
-Build result:
-```
-uImage:          1645KB / 2048KB slot  (kernel, mtd2)
-rootfs.squashfs: 4636KB / 5120KB cap  (rootfs, flashed to mtd4)
-```
-
-The vendor `mtd3` slot (960KB) is too small for the OpenIPC rootfs (4.6MB).
-The rootfs goes to `mtd4` (4736KB). See `docs/openipc-flash.md` for the full
-OTA procedure including U-Boot env patching to set `root=/dev/mtdblock4`.
-
 ## Repository layout
 
 ```
@@ -166,14 +145,14 @@ motor_ctl.sh          pipe-writer wrapper script
 flashcp_static.c      static erase+write+verify for /dev/mtd*
 mtdtool.c             MTD dump/erase/write + /dev/mem peek/poke
 FLASHING.md           serial flash procedure (U-Boot, flash.py)
+gp5_tool.py           U-Boot serial tool: backup check, sensor ID, flash-app, stock restore
+gp5_probe.py          read-only boot log + U-Boot probe + full flash backup
 docs/                 technical notes
-openipc/              OpenIPC build artifacts and sensor module
 ```
 
 ## Related
 
 - [Renewvan project](https://github.com/renewvan) — van monitoring system
-- [OpenIPC firmware](https://github.com/OpenIPC/firmware) — upstream
 - [AnyCloud39AV130 SDK](https://github.com/Link-WQS/ANYKA_130L_SDK) — vendor kernel + drivers
 - [thingino discussion #1387](https://github.com/themactep/thingino-firmware/discussions/1387) — community research on this camera
 
@@ -183,4 +162,3 @@ Original code (`ptz_daemon.c`, `motor_ctl.c`, `flashcp_static.c`, `mtdtool.c`,
 `build-app-image.sh`, `start.sh`): MIT.
 
 Vendor SDK libraries and kernel modules: proprietary Anyka. Not redistributed.
-`openipc/sensor_sc3a3f.ko`: extracted from vendor firmware for research purposes.

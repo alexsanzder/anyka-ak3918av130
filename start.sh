@@ -4,8 +4,6 @@
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/app/bin
 export LD_LIBRARY_PATH=/lib:/app/lib
 
-CONF=/app/config/rtsp.ini
-
 # --- Wi-Fi credentials -------------------------------------------------------
 # /conf (jffs2, writable, survives reflashes) takes priority, so changing
 # networks (e.g. the van router) only needs a new /conf/gp5_wifi.conf —
@@ -30,20 +28,36 @@ if [ -f "$WPA_CONF" ]; then
 fi
 
 # --- sensor driver -----------------------------------------------------------
-# Stock's load_ak_driver.sh has sensor_drin.sh COMMENTED OUT (line 57): the
-# stock cloud daemon loaded the sensor in-process, AFTER ak_isp had started
-# MCLK (sensor needs MCLK before it answers I2C). start.sh runs late enough.
-# This unit has SC3A3F (I2C 0x30). Load sc3a3f first; fall back to others
-# in case the image is used on a different sensor batch unit.
+# Stock's load_ak_driver.sh has sensor_drin.sh COMMENTED OUT: the stock cloud
+# daemon loaded the sensor in-process, AFTER ak_isp had started MCLK (the sensor
+# needs MCLK before it answers I2C). start.sh runs late enough.
+# GP5 units ship different sensors at I2C 0x30 (unit 1: SC3A3F, unit 2: SC3336).
+# The vendor modules insmod successfully even when check_id rejects the chip, so
+# the verdict is the kernel log ("<name>_match fail"), not the insmod exit code.
 SENSOR_KO_DIR=/app/ak/modules
-for S in sensor_sc3a3f sensor_sc3b2aq sensor_sc3336; do
-    if grep -q "$S" /proc/modules 2>/dev/null; then break; fi
-    echo "gp5: insmod $S (addr 0x30)"
-    insmod $SENSOR_KO_DIR/$S.ko check_id=1 SENSOR_I2C_ADDR=0x30 2>&1
-    sleep 1
+SENSOR=""
+for S in sc3a3f sc3336; do
+    [ -f $SENSOR_KO_DIR/sensor_$S.ko ] || continue
+    dmesg -c > /dev/null
+    echo "gp5: insmod sensor_$S (addr 0x30)"
+    if insmod $SENSOR_KO_DIR/sensor_$S.ko check_id=1 SENSOR_I2C_ADDR=0x30 2>&1 \
+            && ! dmesg | grep -qi "match fail"; then
+        SENSOR=$S
+        break
+    fi
+    grep -q "^sensor_$S " /proc/modules && rmmod sensor_$S
 done
-echo "=== gp5: loaded sensor modules ==="
-grep sensor /proc/modules 2>&1
+echo "gp5: sensor = ${SENSOR:-NONE}"
+
+# rtsp.ini names the ISP tuning file; point it at the detected sensor's.
+CONF=/tmp/rtsp.ini
+ISP=/app/ak/sensor/isp_${SENSOR}_mipi_2lane_av130.conf
+if [ -n "$SENSOR" ] && [ -f "$ISP" ]; then
+    sed "s|^isp_conf = .*|isp_conf = $ISP|" /app/config/rtsp.ini > $CONF
+else
+    cp /app/config/rtsp.ini $CONF
+fi
+grep "^isp_conf" $CONF
 
 # --- PTZ motor driver --------------------------------------------------------
 # gv_step_motor.ko: misc device /dev/gv-motor, ioctl base 0x40044D6E (11 cmds).
