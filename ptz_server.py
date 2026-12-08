@@ -10,6 +10,7 @@ Open: http://localhost:8080
 
 import http.server
 import json
+import re
 import socket
 import time
 import threading
@@ -67,13 +68,13 @@ HTML = """<!DOCTYPE html>
   <div class="controls">
     <div class="dpad">
       <button class="empty"></button>
-      <button onclick="move('tilt',+15)" title="Tilt up">▲</button>
+      <button data-dir="up" title="Tilt up (hold)">▲</button>
       <button class="empty"></button>
-      <button onclick="move('pan',-15)" title="Pan left">◀</button>
+      <button data-dir="left" title="Pan left (hold)">◀</button>
       <button class="home" onclick="sendCmd('home')" title="Home">⌂</button>
-      <button onclick="move('pan',+15)" title="Pan right">▶</button>
+      <button data-dir="right" title="Pan right (hold)">▶</button>
       <button class="empty"></button>
-      <button onclick="move('tilt',-15)" title="Tilt down">▼</button>
+      <button data-dir="down" title="Tilt down (hold)">▼</button>
       <button class="empty"></button>
     </div>
     <div class="sliders">
@@ -89,7 +90,13 @@ HTML = """<!DOCTYPE html>
                oninput="document.getElementById('tilt-val').textContent=this.value+'°'"
                onchange="sendCmd('tilt '+this.value)">
       </div>
-      <div class="status" id="status">ready</div>
+      <div class="slider-row">
+        <label>Speed <span id="speed-val">6</span></label>
+        <input type="range" id="speed-slider" min="1" max="10" value="6"
+               oninput="document.getElementById('speed-val').textContent=this.value"
+               onchange="sendCmd('speed '+this.value)">
+      </div>
+      <div class="status" id="status">ready - hold an arrow (or arrow keys) to move</div>
     </div>
     <div class="pos">
       <div>Pan: <span id="pos-pan">—</span></div>
@@ -99,7 +106,6 @@ HTML = """<!DOCTYPE html>
 </div>
 <script>
 let currentStream = 'gp5b_main';
-let currentPan = 177, currentTilt = 42;
 
 function setStream(name, btn) {
   currentStream = name;
@@ -108,11 +114,26 @@ function setStream(name, btn) {
   document.getElementById('stream').src = `http://${location.hostname}:1984/stream.html?src=${name}&mode=webrtc,mse`;
 }
 
-function move(axis, delta) {
-  if (axis === 'pan')  currentPan  = Math.max(0, Math.min(355, currentPan  + delta));
-  if (axis === 'tilt') currentTilt = Math.max(0, Math.min(85,  currentTilt + delta));
-  sendCmd(axis + ' ' + (axis === 'pan' ? currentPan : currentTilt));
+// hold-to-move: press = continuous move, release = stop (like the stock app)
+let moving = null;
+function startMove(dir) {
+  if (moving === dir) return;
+  moving = dir;
+  sendCmd('move ' + dir + ' ' + document.getElementById('speed-slider').value);
 }
+function stopMove() {
+  if (!moving) return;
+  moving = null;
+  sendCmd('stop');
+}
+document.querySelectorAll('.dpad button[data-dir]').forEach(b => {
+  b.addEventListener('pointerdown', e => { e.preventDefault(); b.setPointerCapture(e.pointerId); startMove(b.dataset.dir); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => b.addEventListener(ev, stopMove));
+});
+const KEYS = {ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right'};
+document.addEventListener('keydown', e => { if (KEYS[e.key]) { e.preventDefault(); startMove(KEYS[e.key]); } });
+document.addEventListener('keyup',   e => { if (KEYS[e.key]) { e.preventDefault(); stopMove(); } });
+window.addEventListener('blur', stopMove);
 
 function sendCmd(cmd) {
   document.getElementById('status').textContent = '→ ' + cmd;
@@ -133,67 +154,82 @@ function pollPos() {
       document.getElementById('pos-tilt').textContent = d.tilt_deg + '° (' + d.tilt_step + ')';
       document.getElementById('pan-val').textContent  = d.pan_deg  + '°';
       document.getElementById('tilt-val').textContent = d.tilt_deg + '°';
-      document.getElementById('pan-slider').value  = d.pan_deg;
-      document.getElementById('tilt-slider').value = d.tilt_deg;
-      currentPan  = d.pan_deg;
-      currentTilt = d.tilt_deg;
+      if (document.activeElement.id !== 'pan-slider')  document.getElementById('pan-slider').value  = d.pan_deg;
+      if (document.activeElement.id !== 'tilt-slider') document.getElementById('tilt-slider').value = d.tilt_deg;
     }).catch(() => {});
 }
 
 // start stream + poll position
 setStream('gp5b_main', document.querySelector('.stream-select button'));
-setInterval(pollPos, 2000);
+setInterval(pollPos, 700);
 pollPos();
 </script>
 </body>
 </html>
 """
 
-def telnet_cmd(cmd, timeout=1.0):
-    """Send a command to the camera's PTZ pipe via telnet."""
-    try:
-        s = socket.socket()
-        s.connect((CAM_HOST, CAM_PORT))
-        s.settimeout(0.3)
-        # drain banner
-        time.sleep(0.8)
-        try:
-            while s.recv(4096): pass
-        except: pass
-        line = f'echo "{cmd}" > /tmp/ptz_cmd\n'
-        s.sendall(line.encode())
-        time.sleep(timeout)
-        s.close()
-        return True, None
-    except Exception as e:
-        return False, str(e)
+class Cam:
+    """One persistent telnet session to the camera; commands go out instantly
+    (a new session per command costs ~1 s, which made 'stop' arrive late)."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.sock = None
 
-def get_pos():
-    """Read current position from camera."""
-    try:
-        s = socket.socket()
-        s.connect((CAM_HOST, CAM_PORT))
+    def _connect(self):
+        s = socket.create_connection((CAM_HOST, CAM_PORT), timeout=3)
         s.settimeout(0.3)
-        time.sleep(0.8)
+        time.sleep(0.5)
+        self._drain(s)
+        self.sock = s
+
+    @staticmethod
+    def _drain(s):
         try:
             while s.recv(4096): pass
-        except: pass
-        s.sendall(b'cat /tmp/ptz_pos\n')
-        time.sleep(0.5)
-        out = b''
-        try:
-            while True: out += s.recv(4096)
-        except: pass
-        s.close()
+        except Exception: pass
+
+    def _run(self, line, read_until=None):
+        for attempt in (1, 2):
+            try:
+                if self.sock is None:
+                    self._connect()
+                self.sock.sendall(line.encode())
+                if read_until is None:
+                    return ''
+                out, end = b'', time.time() + 2
+                while time.time() < end and read_until.encode() not in out:
+                    try:
+                        chunk = self.sock.recv(4096)
+                        if not chunk: raise OSError('closed')
+                        out += chunk
+                    except socket.timeout:
+                        pass
+                return out.decode(errors='replace')
+            except OSError:
+                try: self.sock.close()
+                except Exception: pass
+                self.sock = None
+                if attempt == 2: raise
+
+    def send(self, cmd):
+        with self.lock:
+            self._run(f'echo "{cmd}" > /tmp/ptz_cmd\n')
+
+    def pos(self):
+        with self.lock:
+            self._drain(self.sock) if self.sock else None
+            out = self._run('cat /tmp/ptz_pos; echo __END__\n', read_until='\n__END__')
         result = {}
-        for part in out.decode(errors='replace').split():
+        for part in out.split():
             if '=' in part:
                 k, v = part.split('=', 1)
                 try: result[k] = int(v)
-                except: result[k] = v
+                except ValueError: pass
         return result
-    except Exception as e:
-        return {'error': str(e)}
+
+CAM = Cam()
+# strict whitelist: the command is interpolated into a shell line on the camera
+CMD_RE = re.compile(r'^(move (left|right|up|down)( (10|[1-9]))?|stop|home|pos|speed (10|[1-9])|pan \d{1,3}|tilt \d{1,2})$')
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
@@ -226,17 +262,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not cmd:
                 self.send_json({'ok': False, 'error': 'missing cmd'}, 400)
                 return
-            # basic safety: only allow known commands
-            allowed = ('pan ', 'tilt ', 'home', 'step ', 'pos')
-            if not any(cmd.startswith(a) for a in allowed):
+            if not CMD_RE.match(cmd):
                 self.send_json({'ok': False, 'error': 'unknown command'}, 400)
                 return
-            ok, err = telnet_cmd(cmd, timeout=0.3)
-            self.send_json({'ok': ok, 'cmd': cmd, 'error': err})
+            try:
+                CAM.send(cmd)
+                self.send_json({'ok': True, 'cmd': cmd})
+            except Exception as e:
+                self.send_json({'ok': False, 'cmd': cmd, 'error': str(e)})
 
         elif path == '/pos':
-            pos = get_pos()
-            self.send_json(pos)
+            try:
+                self.send_json(CAM.pos())
+            except Exception as e:
+                self.send_json({'error': str(e)})
 
         else:
             self.send_response(404)
@@ -246,5 +285,5 @@ if __name__ == '__main__':
     print(f'GP5 PTZ Control UI: http://localhost:{SERVE_PORT}')
     print(f'Stream via go2rtc: {GO2RTC_URL}')
     print('Ctrl+C to stop')
-    server = http.server.HTTPServer(('0.0.0.0', SERVE_PORT), Handler)
+    server = http.server.ThreadingHTTPServer(('0.0.0.0', SERVE_PORT), Handler)
     server.serve_forever()
