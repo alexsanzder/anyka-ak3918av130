@@ -16,8 +16,8 @@
  *             Measured on unit 2 in night mode: IR LEDs only -> ~10+48 = 58,
  *             room light + IR -> ~195+375 = 570. Exposure alone cannot tell
  *             room light from our own IR (both ~18000-30000), as stock found.
- *             If night returns within 5*measure time of a night->day switch
- *             (IR reflection loop), night is locked for GP5_DN_LOCK_S seconds.
+ *             If night returns quickly after a night->day switch 3 times in a
+ *             row (IR reflection loop), night is locked for GP5_DN_LOCK_S (120 s).
  *
  * Control:
  *   GP5_DAYNIGHT = auto|day|night|off  boot default (start.sh, from /conf/gp5_daynight)
@@ -144,7 +144,8 @@ static void *dn_thread(void *arg)
     long chist[MAX_SAMPLES], cavg = 0;
     int chn = 0, chi = 0;
     int nsamp = env_def("GP5_DN_SAMPLES", 10);          /* 10 x 0.5 s = 5 s */
-    int lock_s = env_def("GP5_DN_LOCK_S", 600);
+    int lock_s = env_def("GP5_DN_LOCK_S", 120);
+    int quick = 0;   /* consecutive quick day->night returns */
     unsigned long hist[MAX_SAMPLES];
     int hn = 0, hi = 0, night = -1, mode;
     long last_change = 0, last_to_day = -1000, lock_until = 0;
@@ -190,8 +191,13 @@ static void *dn_thread(void *arg)
         else if (mode == 0 && hn == nsamp && t - last_change >= 5) {
             if (night != 1 && avg > (unsigned long)d2n) {
                 want = 1;
-                if (t - last_to_day < 5L * nsamp / 2 + 5) {
-                    lock_until = t + lock_s;        /* IR reflection loop */
+                /* IR reflection loop guard: only after 3 quick night->day->night
+                 * bounces in a row (one quick bounce is usually a person, e.g.
+                 * a hand over the lens), lock night for GP5_DN_LOCK_S. */
+                quick = (t - last_to_day < 5L * nsamp / 2 + 5) ? quick + 1 : 0;
+                if (quick >= 3) {
+                    lock_until = t + lock_s;
+                    quick = 0;
                     printf("gp5: daynight loop detected, night locked %d s\n", lock_s);
                 }
             } else if (night != 0 && avg < (unsigned long)n2d && chn == nsamp &&
