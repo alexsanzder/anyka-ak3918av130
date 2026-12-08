@@ -133,6 +133,9 @@ fi
 # auto (default) | day | night | off  - boot default from /conf/gp5_daynight,
 # runtime override: echo night > /tmp/gp5_daynight
 export GP5_DAYNIGHT=auto
+# microphone (gp5_tweaks.c gp5_ai_tune): ADC gain + digital volume in dB.
+# The SDK sample default (gain 5, no volume) left the mic near-silent.
+export GP5_AI_GAIN=8 GP5_AI_VOL=10
 [ -f /conf/gp5_daynight ] && export GP5_DAYNIGHT=$(cat /conf/gp5_daynight)
 /app/bin/gp5_ipcd -i $CONF &
 echo $! > /var/run/gp5_ipcd.pid
