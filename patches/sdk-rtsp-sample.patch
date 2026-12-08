@@ -1,0 +1,160 @@
+GP5 changes to the Anyka SDK RTSP sample (the sample sources are not in this repo).
+Apply: cp $SDK/platform/sample/rtsp/ak_rtsp_{stream,server_sample}.c . && patch -p1 < patches/sdk-rtsp-sample.patch
+Hooks call our code in gp5_tweaks.c / gp5_daynight.c; the audio fix registers one audio
+reader per RTSP client (the sample had it commented out: shared reader -> split audio + delay).
+
+--- a/ak_rtsp_stream.c
++++ b/ak_rtsp_stream.c
+@@ -34,6 +34,16 @@
+ #include "ak_rtsp_server.h"
+ #include "ak_circular_buffer.h"
+ #include "aas_ini_parser.h"
++void gp5_vi_pre_attr(int dev_id);
++void gp5_vi_post_enable(int dev_id);
++void gp5_ai_tune(int ai_handle_id);
++unsigned long long gp5_audio_ts(unsigned long long ts, int len);
++void gp5_video_dbg(unsigned long long ts);
++void gp5_audio_dbg_get(int h, int len, unsigned long long ts);
++int gp5_audio_chunk(const unsigned char *d, int len, unsigned long long ts,
++                    unsigned char **out, int *olen, unsigned long long *ots);
++int gp5_env_int(const char *name, int def);
++void gp5_vi_crop(int *left, int *top, int *width, int *height);
+ 
+ #ifdef AK_RTOS
+ #include <kernel.h>
+@@ -315,6 +325,16 @@
+     {
+         printf("nDevId=%d,stream_id=%d  rtsp_param.ring_buffer_audio=%p\n",nDevId,stream_id,rtsp_param.ring_buffer_audio);
+         *pnHandle = cirbuf_reader_new(rtsp_param.ring_buffer_audio,pReaderName);
++        /* GP5: a new reader starts at the OLDEST data in the 256 KB ring
++         * (up to ~30 s of G.711), so clients got a burst of stale audio and
++         * played it ~1 s late. Skip to the newest frame. */
++        {
++            unsigned char *d; unsigned int l; int n = 0;
++            ak_thread_mutex_lock(&rtsp_param.lock_buffer_audio);
++            while (cirbuf_get_buff_data(rtsp_param.ring_buffer_audio, *pnHandle, &d, &l, 0) >= 0) n++;
++            ak_thread_mutex_unlock(&rtsp_param.lock_buffer_audio);
++            printf("gp5: audio reader %d skipped %d stale frames\n", *pnHandle, n);
++        }
+     }
+     else
+     {
+@@ -394,13 +414,14 @@
+             {
+                 pFrame->uiDataLen = 0;
+                 pFrame->pData = NULL;
+-                
++                gp5_audio_dbg_get(nHandle, -1, 0);
+                 ak_thread_mutex_unlock(&rtsp_param.lock_buffer_audio);
+                 return ret;
+             }
+         
+             memcpy(pFrame,data,sizeof(rtsp_frame_info));
+             pFrame->pData = data + sizeof(rtsp_frame_info);
++            gp5_audio_dbg_get(nHandle, pFrame->uiDataLen, pFrame->u64Time);
+         //    ak_print_error_ex(MODULE_ID_APP, "stream_id=%d nHandle=%d pFrame->pData=%p pFrame->iCodeType=%d,
+         //pFrame->uiDataLen=%d,pFrame->iWidth=%d,pFrame->iHeight=%d u64Time=%d\n",
+         //        stream_id,nHandle,pFrame->pData,pFrame->iCodeType,pFrame->uiDataLen,pFrame->iWidth,
+@@ -821,6 +842,7 @@
+             return AK_FAILED;
+         }
+     }
++    gp5_ai_tune(ai_handle_id);
+ 
+     struct ak_audio_aslc_attr ai_aslc_attr;
+     setup_default_audio_argument(&ai_aslc_attr, 4);
+@@ -974,12 +996,19 @@
+         {
+             if(stream.data && stream.len)
+             {
++                /* GP5: hand the RTSP library bigger chunks (it only takes the
++                 * newest frame per poll, ~13/s, and skips the rest) */
++                unsigned char *cdata; int clen; unsigned long long cts;
++                if (!gp5_audio_chunk(stream.data, stream.len, stream.ts, &cdata, &clen, &cts)) {
++                    ak_aenc_release_stream(aenc_handle_id, &stream);
++                    continue;
++                }
+                 //写入ring buffer
+                 rtsp_frame_info frame_info = {0};
+-                frame_info.u64Time = stream.ts;
++                frame_info.u64Time = gp5_audio_ts(cts, clen);
+                 frame_info.uiSeqNo = stream.seq_no;
+-                frame_info.uiDataLen = stream.len;
+-                frame_info.pData = stream.data;
++                frame_info.uiDataLen = clen;
++                frame_info.pData = cdata;
+                 frame_info.iSampleBits  = rtsp_param.audio.sample_bits;
+                 frame_info.iSampleRate  = rtsp_param.audio.sample_rate;
+                 frame_info.iChannelNum = rtsp_param.audio.channel_num;
+@@ -987,10 +1016,10 @@
+                 ak_thread_mutex_lock(&rtsp_param.lock_buffer_audio);
+ 
+                 int frame_len = sizeof(rtsp_frame_info);
+-                char *buf_tmp = cirbuf_get_write_buf(rtsp_param.ring_buffer_audio,stream.len + frame_len);
++                char *buf_tmp = cirbuf_get_write_buf(rtsp_param.ring_buffer_audio,clen + frame_len);
+                 memcpy(buf_tmp,&frame_info,frame_len);
+-                memcpy(buf_tmp + frame_len,stream.data,stream.len);
+-                cirbuf_put_write_buf(rtsp_param.ring_buffer_audio,stream.len + frame_len);
++                memcpy(buf_tmp + frame_len,cdata,clen);
++                cirbuf_put_write_buf(rtsp_param.ring_buffer_audio,clen + frame_len);
+                 ak_thread_mutex_unlock(&rtsp_param.lock_buffer_audio);
+ 
+             }
+@@ -1161,6 +1190,8 @@
+      * step 4: set vi device working parameters
+      * default parameters: 25fps, day mode
+      */
++    gp5_vi_crop(&dev_attr.crop.left, &dev_attr.crop.top, &dev_attr.crop.width, &dev_attr.crop.height);
++    gp5_vi_pre_attr(dev_id);
+     ret = ak_vi_set_dev_attr(dev_id, &dev_attr);
+     if (ret) {
+         ak_print_error_ex(MODULE_ID_APP,
+@@ -1177,7 +1208,7 @@
+     chn_attr.chn_id = chn_main_id;
+     chn_attr.res.width = width;
+     chn_attr.res.height = height;
+-    chn_attr.frame_depth = DEF_FRAME_DEPTH;
++    chn_attr.frame_depth = gp5_env_int("GP5_MAIN_DEPTH", DEF_FRAME_DEPTH);
+     /*disable frame control*/
+     chn_attr.frame_rate = rtsp_param.venc_info[dev_id][0].ve_param.fps;
+     chn_attr.mode = FRAME_MODE;
+@@ -1316,6 +1347,7 @@
+         ak_vi_close(dev_id);
+         return ret;
+     }
++    gp5_vi_post_enable(dev_id);
+     printf("fun=%s line=%d debug here.\n",__FUNCTION__,__LINE__);
+ 
+     /*
+@@ -1504,6 +1536,7 @@
+                 frame_info.iHeight = venc_th->ve_param.height;
+                 frame_info.iFrameType = stream->frame_type;
+                 frame_info.u64Time = stream->ts;
++                gp5_video_dbg(stream->ts);
+                 frame_info.uiSeqNo = stream->seq_no;
+                 frame_info.uiDataLen = stream->len;
+                 frame_info.pData = stream->data;
+--- a/ak_rtsp_server_sample.c
++++ b/ak_rtsp_server_sample.c
+@@ -184,12 +184,15 @@
+             return -1;
+         }
+         sprintf(client,"Aclient%d",i);
+-//        ret = aa_ls_reg_stream_client(dev, 2, &stStreamHandle[i].iHandleA,client);
+-//        if(ret)
+-//        {
+-//            aa_ls_unreg_stream_client(dev, stStreamHandle[i].iChn, stStreamHandle[i].iHandleV);
+-//            return -1;
+-//        }
++        /* GP5: the SDK sample left this commented out, so every client shared
++         * audio reader 0: two clients split the audio frames, and a reader that
++         * lagged while nobody watched made new clients start seconds behind. */
++        ret = aa_ls_reg_stream_client(dev, 2, &stStreamHandle[i].iHandleA,client);
++        if(ret)
++        {
++            aa_ls_unreg_stream_client(dev, iChn, stStreamHandle[i].iHandleV);
++            return -1;
++        }
+         printf("iHandleV:%d iHandleA=%d",stStreamHandle[i].iHandleV,stStreamHandle[i].iHandleA);
+         usleep(100);
+ 
