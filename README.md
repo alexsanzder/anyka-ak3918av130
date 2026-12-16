@@ -195,6 +195,10 @@ The first install of an image containing `/update` has to go through the
 telnet OTA procedure above; later updates use only HTTP. Never stage an image
 on a shared host: it contains the baked Wi-Fi credentials.
 
+The stock vendor daemon (`/app/bin/ipc`) and its `libgv_*` libraries are dropped
+from the image: `gp5_ipcd` replaces them and nothing references them. That takes
+the image from 4.8 MB to 3.3 MB of the 4.7 MB app partition, leaving room to grow.
+
 ## Commissioning checklist (van)
 
 1. Build the image (`make && ./build-app-image.sh <unit stock app> app.bin`), install it.

@@ -41,6 +41,11 @@ install -D -m 755 gp5_flash.sh $OUT/bin/gp5_flash.sh
 install -D -m 755 flashcp_static $OUT/bin/flashcp_static
 install -D -m 755 mtdtool $OUT/bin/mtdtool
 
+# drop the stock vendor daemon: gp5_ipcd replaces it, nothing in start.sh,
+# app_init.sh or load_ak_driver.sh references it (checked), and gp5_ipcd links no libgv_*.
+# Frees ~4 MB of the 4.7 MB app partition and leaves no vendor cloud code in /app/bin or /app/lib.
+rm -f $OUT/bin/ipc $OUT/lib/libgv_*.so $OUT/lib/libgv_*.so.sign
+
 # install Anyka platform libs from the SDK (stock /app/lib only has GV wrappers;
 # gp5_ipcd links the plat/mpi/rtsp/app libs we built against)
 SDK_LIB=${SDK:-<home>/projects/ipcam/AnyCloud39AV130_SDK_V1.03}/platform/lib
