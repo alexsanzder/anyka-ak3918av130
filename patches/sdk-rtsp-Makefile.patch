@@ -1,0 +1,13 @@
+diff --git a/platform/sample/rtsp/Makefile b/platform/sample/rtsp/Makefile
+index 8a659eadf..556c32e28 100755
+--- a/platform/sample/rtsp/Makefile
++++ b/platform/sample/rtsp/Makefile
+@@ -17,7 +17,7 @@ else ifeq ($(CHIP_SERIES), KM01A)
+ else ifeq ($(CHIP_SERIES), AK3918EV300L)
+ 	LIB_DEP = plat_common  plat_mem plat_thread pthread  plat_log plat_osal mpi_venc plat_dbg rtsp_server app_its app_video plat_timer
+ else ifeq ($(CHIP_SERIES), AK3918AV130)
+-	LIB_DEP = plat_common  plat_mem plat_thread pthread  plat_log plat_osal mpi_venc plat_dbg plat_audio_detect rtsp_server app_its app_video plat_timer
++	LIB_DEP = plat_common  plat_mem plat_thread pthread  plat_log plat_osal mpi_venc plat_dbg plat_audio_detect rtsp_server app_its app_video plat_timer akaudiofilter akaudiocodec
+ else
+ 	LIB_DEP = plat_common  plat_mem plat_thread pthread  plat_log plat_osal mpi_venc akv_encode plat_dbg rtsp_server app_its app_video plat_timer
+ endif
