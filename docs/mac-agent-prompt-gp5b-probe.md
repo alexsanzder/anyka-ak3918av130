@@ -12,8 +12,8 @@ HARD SAFETY RULES
 
 SETUP
 1. Get the script from my Linux host (same LAN; Tailscale fallback):
-     scp <user>@<linux-host>:~/projects/gp5-firmware/gp5_probe.py .
-     # fallback: scp <user>@<linux-host-vpn>:~/projects/gp5-firmware/gp5_probe.py .
+     scp <user>@<linux-host>:<project-dir>/gp5_probe.py .
+     # fallback: scp <user>@<linux-host-vpn>:<project-dir>/gp5_probe.py .
    Expected md5: aa502fb711a912d2d33bd08e25b15fb8   (md5 gp5_probe.py)
 2. python3 -c "import serial" || python3 -m pip install --user pyserial
 3. Find the adapter: ls /dev/cu.usbserial-*   (use that path as --port below)
@@ -50,8 +50,8 @@ STEP C - collect the backup (only if Step B printed "MATCH")
 DELIVER
    Copy gp5b-boot.log, gp5b-uboot.log and gp5b_full.bin to my Linux host:
      scp gp5b-boot.log gp5b-uboot.log gp5b_full.bin \
-         <user>@<linux-host>:~/projects/gp5-firmware/unit2/
-     (ssh <user>@<linux-host> mkdir -p ~/projects/gp5-firmware/unit2 first)
+         <user>@<linux-host>:<project-dir>/unit2/
+     (ssh <user>@<linux-host> mkdir -p <project-dir>/unit2 first)
    Keep a copy of gp5b_full.bin on the Mac too - it is this camera's only rollback image.
 
 REPORT BACK (short, factual, quote real output - never guess):

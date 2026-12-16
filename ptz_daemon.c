@@ -83,13 +83,16 @@ static int get_step(int m)
     return st.step;
 }
 
+static int g_homing;    /* 1 while do_home() runs */
+
 static void write_pos(void)
 {
+    int moving = g_homing || get_status(0) > 0 || get_status(1) > 0;
     FILE *f = fopen(POS_FILE, "w");
     if (!f) return;
-    fprintf(f, "pan_step=%d pan_deg=%d tilt_step=%d tilt_deg=%d speed=%d\n",
+    fprintf(f, "pan_step=%d pan_deg=%d tilt_step=%d tilt_deg=%d speed=%d moving=%d\n",
             g_pos[0], g_pos[0] * PAN_MAX_DEG / PAN_MAX_STEPS,
-            g_pos[1], g_pos[1] * TILT_MAX_DEG / TILT_MAX_STEPS, g_level);
+            g_pos[1], g_pos[1] * TILT_MAX_DEG / TILT_MAX_STEPS, g_level, moving);
     fclose(f);
 }
 
@@ -144,12 +147,15 @@ static void do_home(void)
         0, 0, PAN_MAX_STEPS, TILT_MAX_STEPS
     };
     fprintf(stderr, "ptz: homing...\n");
-    if (ioctl(g_fd, CMD_INIT, &ini) < 0) { perror("CMD_INIT"); return; }
+    g_homing = 1;
+    write_pos();
+    if (ioctl(g_fd, CMD_INIT, &ini) < 0) { perror("CMD_INIT"); g_homing = 0; write_pos(); return; }
     g_cur_speed[0] = g_cur_speed[1] = sps;
     for (i = 0; i < 25 * 4; i++) {
         usleep(250000);
         if (get_status(0) <= 0 && get_status(1) <= 0) break;
     }
+    g_homing = 0;
     refresh_pos();
     fprintf(stderr, "ptz: homed pan=%d tilt=%d\n", g_pos[0], g_pos[1]);
 }

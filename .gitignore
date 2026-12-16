@@ -7,6 +7,7 @@ motor_ctl_raw
 motor_init_test
 ptz_daemon
 mtdtool
+gp5_webui
 *.log
 __pycache__/
 app-*.bin

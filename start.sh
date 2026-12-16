@@ -88,14 +88,26 @@ fi
 
 # --- dev shell ---------------------------------------------------------------
 # telnetd gives a PASSWORDLESS root shell on port 23.
-# ON by default for dev (isolated VLAN). For the van: either
-#   a) touch /conf/gp5_telnet_disable  — disables it permanently, or
-#   b) it stays on (van router has no external access to port 23 anyway).
-# Remote firmware updates work without FTDI: mount SD card, then:
-#   mtd write /mnt/app.bin app    (or: dd if=/mnt/app.bin of=/dev/mtdblock4)
+# ON by default for dev (isolated VLAN). For the van, as the LAST commissioning
+# step (after /conf/gp5_token is set and POST /update has been tested):
+#   touch /conf/gp5_telnet_disable   - turns it off permanently, no reflash.
+# Remote firmware updates then go through the token-protected HTTP endpoint
+# (POST /update, see README), or serial/SD as the fallback.
 if [ ! -f /conf/gp5_telnet_disable ]; then
     echo "gp5: telnetd started (disable with touch /conf/gp5_telnet_disable)"
     telnetd -l /bin/sh 2>/dev/null &
+fi
+
+# --- web UI + HTTP API --------------------------------------------------------
+# gp5_webui on :80: Wi-Fi settings page, PTZ API (/ptz) and remote update
+# (/update). Everything except the page itself needs
+#   Authorization: Bearer <contents of /conf/gp5_token>
+# With no /conf/gp5_token the API is locked (401). Set one with:
+#   echo <32+ random chars> > /conf/gp5_token; chmod 600 /conf/gp5_token
+# A wrong Wi-Fi password is detected (no IP within ~35 s) and rolled back.
+if [ -x /app/bin/gp5_webui ] && [ ! -f /conf/gp5_webui_disable ]; then
+    echo "gp5: webui on :80 (disable with touch /conf/gp5_webui_disable)"
+    busybox setsid /app/bin/gp5_webui >> /tmp/webui.log 2>&1 < /dev/null &
 fi
 
 # --- PTZ daemon --------------------------------------------------------------

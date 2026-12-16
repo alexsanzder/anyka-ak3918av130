@@ -15,17 +15,23 @@
 set -e
 
 STOCK=${1:-$(dirname $0)/stock-app}
+# SDK checkout (platform/lib, os/driver/external): sibling directory unless SDK=/path is set
+SDK=${SDK:-$(cd "$(dirname "$0")/.." && pwd)/AnyCloud39AV130_SDK_V1.03}
+test -d "$SDK/platform/lib" || { echo "SDK not found at $SDK (set SDK=/path/to/AnyCloud39AV130_SDK_V1.03)"; exit 1; }
 OUT=app-image
 IMG=${2:-app.bin}
 
 test -d "$STOCK" || { echo "stock app dir not found: $STOCK"; exit 1; }
 test -x gp5_ipcd || { echo "run make first"; exit 1; }
+test -x gp5_webui || { echo "run make first (builds gp5_webui, ptz_daemon)"; exit 1; }
+test -x flashcp_static && test -x mtdtool || { echo "flashcp_static / mtdtool missing"; exit 1; }
 
 rm -rf $OUT
 cp -a "$STOCK" $OUT
 
 # install our app
 install -D -m 755 gp5_ipcd $OUT/bin/gp5_ipcd
+install -D -m 755 gp5_webui $OUT/bin/gp5_webui
 install -D -m 644 rtsp.ini $OUT/config/rtsp.ini
 install -D -m 600 wpa_supplicant.conf $OUT/config/wpa_supplicant.conf
 install -D -m 755 start.sh $OUT/ipcd/start.sh
@@ -33,10 +39,19 @@ install -D -m 755 motor_ctl.sh $OUT/bin/motor_ctl
 install -D -m 755 motor_ctl $OUT/bin/motor_ctl_raw
 install -D -m 755 motor_test.sh $OUT/bin/motor_test.sh
 install -D -m 755 ptz_daemon $OUT/bin/ptz_daemon
+# remote-update helpers (gp5_webui POST /update copies these to /tmp before flashing)
+install -D -m 755 gp5_flash.sh $OUT/bin/gp5_flash.sh
+install -D -m 755 flashcp_static $OUT/bin/flashcp_static
+install -D -m 755 mtdtool $OUT/bin/mtdtool
+
+# drop the stock vendor daemon: gp5_ipcd replaces it, nothing in start.sh,
+# app_init.sh or load_ak_driver.sh references it (checked), and gp5_ipcd links no libgv_*.
+# Frees ~4 MB of the 4.7 MB app partition and leaves no vendor cloud code in /app/bin or /app/lib.
+rm -f $OUT/bin/ipc $OUT/lib/libgv_*.so $OUT/lib/libgv_*.so.sign
 
 # install Anyka platform libs from the SDK (stock /app/lib only has GV wrappers;
 # gp5_ipcd links the plat/mpi/rtsp/app libs we built against)
-SDK_LIB=${SDK:-<home>/projects/AnyCloud39AV130_SDK_V1.03}/platform/lib
+SDK_LIB=$SDK/platform/lib
 for L in plat_common plat_mem plat_thread plat_log plat_osal mpi_venc plat_dbg \
          plat_audio_detect rtsp_server app_its app_video plat_timer \
          akaudiofilter akaudiocodec plat_vi plat_isp_sdk plat_vpss \
@@ -50,7 +65,7 @@ done
 # ioctl the lib uses ("venc_adaper_ioctl: cmd 1080317646 not found" -> "open venc
 # failed"). If the unit's adapter differs from the SDK's, ship the SDK trio.
 # Verified live on unit 2: 2304x1296 H.264 at ~20 fps with the SDK trio.
-SDK_KO=${SDK:-<home>/projects/AnyCloud39AV130_SDK_V1.03}/os/driver/external
+SDK_KO=$SDK/os/driver/external
 if ! cmp -s "$SDK_KO/ak_venc_adapter.ko" $OUT/ak/modules/ak_venc_adapter.ko; then
     # KEEP_STOCK_ISP=1: keep the unit's own ak_isp (only swap the encoder pair).
     # Testing on unit 2: the SDK ak_isp 1.0.16 with the unit's older sensor

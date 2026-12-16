@@ -41,22 +41,22 @@ Each stage prints a `##### ... #####` banner, then the raw U-Boot output:
 In the boot log look for (all appeared in the verified run):
 - `VFS: Mounted root (squashfs ...)` and the 7 MTD partitions (`app` at `0x300000-0x7a0000`)
 - `gv-gpio initialized`
-- `udhcpc: lease of <lan-ip> obtained` (Wi-Fi up)
+- `udhcpc: lease of <camera-ip> obtained` (Wi-Fi up)
 - `gp5: loaded sensor modules` (sc3a3f is the live one), `gp5: insmod gv_step_motor gpioV=0,1,2,3 gpioH=0,1,2,3`
 - `gp5: telnetd started`, `rtsp_param.isp_conf[0]: .../isp_sc3a3f_mipi_2lane_av130.conf`, `sensor id: 0x3a3f0f`
 - `encode fps:19/20` repeating
 
 Then from the Mac:
 ```
-nc -z <lan-ip> 23 && nc -z <lan-ip> 554
-ffprobe -rtsp_transport tcp rtsp://<lan-ip>:554/dev0/vs0     # h264 2304x1296 + pcm_alaw
+nc -z <camera-ip> 23 && nc -z <camera-ip> 554
+ffprobe -rtsp_transport tcp rtsp://<camera-ip>:554/dev0/vs0     # h264 2304x1296 + pcm_alaw
 ```
 The camera keeps its IP because the DHCP lease/config partition (`/conf`) survives a reflash.
 
 ## Getting files onto the camera without reflashing
 Files in `/tmp` live in RAM and are lost on reboot; the real fix is to bake tools into the image.
 - **wget** from a host on the main LAN. The IoT VLAN blocks camera->LAN by default, so a UniFi allow rule is needed:
-  source camera `<lan-ip>`, destination the file-server host, TCP `8765`, placed above the IoT->LAN block rule.
+  source camera `<camera-ip>`, destination the file-server host, TCP `8765`, placed above the IoT->LAN block rule.
   Then on the camera (telnet): `wget -T 8 -O /tmp/x http://<host>:8765/x; md5sum /tmp/x`.
   (A Mac with the macOS application firewall on will accept the TCP connection but not answer HTTP; use the Linux host.)
 - **Telnet push** when wget is unavailable: BusyBox `echo -ne '\0NNN...' >> /tmp/file` in ~180-byte chunks, then compare `md5sum`. ~1 min for 95 KB.

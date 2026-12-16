@@ -1,8 +1,9 @@
 # gp5-firmware - custom local-RTSP firmware app for GNCC GP5 (AK3918AV130)
 # Builds against the AnyCloud39AV130 SDK using the ipcd x-tools uClibc toolchain.
 
-SDK   ?= <home>/projects/AnyCloud39AV130_SDK_V1.03
-TOOL  ?= $(HOME)/.local/opt/x-tools-uclibc-armv5/arm-unknown-linux-uclibcgnueabi/bin
+# SDK checkout: defaults to a sibling directory, override with SDK=/path/to/AnyCloud39AV130_SDK_V1.03.
+# The cross compiler (arm-unknown-linux-uclibcgnueabi-gcc) must be on PATH, see README "Building".
+SDK   ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../AnyCloud39AV130_SDK_V1.03)
 CROSS ?= arm-unknown-linux-uclibcgnueabi-
 CC      = $(CROSS)gcc
 STRIP   = $(CROSS)strip
@@ -26,7 +27,16 @@ LDFLAGS_EXTRA = -L$(SDK)/platform/lib
 
 OBJS = aas_ini_parser.o ak_rtsp_server_sample.o ak_rtsp_stream.o gp5_tweaks.o gp5_daynight.o
 
-all: $(PROJ)
+all: $(PROJ) gp5_webui ptz_daemon
+
+# on-camera tools: plain static builds (not the SDK-style CFLAGS above)
+gp5_webui: gp5_webui.c
+	$(CC) -static -O2 -Wall -o $@ $< -lm
+	$(STRIP) $@
+
+ptz_daemon: ptz_daemon.c
+	$(CC) -static -O2 -Wall -o $@ $<
+	$(STRIP) $@
 
 $(PROJ): $(OBJS)
 	$(CC) $(OBJS) $(LIBS) $(LDFLAGS_EXTRA) -o $@
@@ -36,6 +46,6 @@ $(PROJ): $(OBJS)
 	$(CC) $(CFLAGS) $< -o $@
 
 clean:
-	rm -f $(OBJS) $(PROJ)
+	rm -f $(OBJS) $(PROJ) gp5_webui ptz_daemon
 
 .PHONY: all clean
