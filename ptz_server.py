@@ -17,7 +17,9 @@ import threading
 import urllib.parse
 import os
 
-CAM_HOST = os.environ.get('GP5_HOST', '<lan-ip>')
+CAM_HOST = os.environ.get('GP5_HOST')  # camera IP, required
+if not CAM_HOST:
+    raise SystemExit('set GP5_HOST to the camera IP')
 CAM_PORT = 23
 SERVE_PORT = int(os.environ.get('PTZ_PORT', '8080'))
 GO2RTC_URL = 'http://localhost:1984'

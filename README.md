@@ -93,6 +93,19 @@ judge a match by the kernel log (`<name>_match fail`), never by the exit code.
 the APP image from the unit's OWN stock app partition (`build-app-image.sh
 <stock-app-dir> <image>`): modules differ between batches.
 
+## Building
+
+Needs the Anyka SDK checkout (proprietary, not redistributed) and an ARM uClibc
+cross compiler (`arm-unknown-linux-uclibcgnueabi-gcc`, e.g. the crosstool-ng build
+shipped with [ipcd](https://github.com/medevil84/ipcd)) on `PATH`.
+
+```sh
+export PATH=<x-tools>/arm-unknown-linux-uclibcgnueabi/bin:$PATH
+export SDK=<path>/AnyCloud39AV130_SDK_V1.03   # optional if it sits next to this directory
+make                                           # gp5_ipcd, gp5_webui, ptz_daemon
+./build-app-image.sh <stock-app-dir> app.bin   # the unit's own unsquashed app partition
+```
+
 ## OTA flash procedure (telnet; first install only)
 
 Use this once to get the HTTP update path onto a camera that does not have it
@@ -102,7 +115,7 @@ No serial cable required after initial setup.
 
 ```sh
 # 1. Host: serve the new image
-cd ~/projects/gp5-firmware && python3 -m http.server 8765 --bind <host-ip>
+cd <project-dir> && python3 -m http.server 8765 --bind <host-ip>
 
 # 2. Camera (telnet): download
 wget -O /tmp/app.bin http://<host>:8765/app.bin

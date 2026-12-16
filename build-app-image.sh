@@ -15,6 +15,9 @@
 set -e
 
 STOCK=${1:-$(dirname $0)/stock-app}
+# SDK checkout (platform/lib, os/driver/external): sibling directory unless SDK=/path is set
+SDK=${SDK:-$(cd "$(dirname "$0")/.." && pwd)/AnyCloud39AV130_SDK_V1.03}
+test -d "$SDK/platform/lib" || { echo "SDK not found at $SDK (set SDK=/path/to/AnyCloud39AV130_SDK_V1.03)"; exit 1; }
 OUT=app-image
 IMG=${2:-app.bin}
 
@@ -48,7 +51,7 @@ rm -f $OUT/bin/ipc $OUT/lib/libgv_*.so $OUT/lib/libgv_*.so.sign
 
 # install Anyka platform libs from the SDK (stock /app/lib only has GV wrappers;
 # gp5_ipcd links the plat/mpi/rtsp/app libs we built against)
-SDK_LIB=${SDK:-<home>/projects/ipcam/AnyCloud39AV130_SDK_V1.03}/platform/lib
+SDK_LIB=$SDK/platform/lib
 for L in plat_common plat_mem plat_thread plat_log plat_osal mpi_venc plat_dbg \
          plat_audio_detect rtsp_server app_its app_video plat_timer \
          akaudiofilter akaudiocodec plat_vi plat_isp_sdk plat_vpss \
@@ -62,7 +65,7 @@ done
 # ioctl the lib uses ("venc_adaper_ioctl: cmd 1080317646 not found" -> "open venc
 # failed"). If the unit's adapter differs from the SDK's, ship the SDK trio.
 # Verified live on unit 2: 2304x1296 H.264 at ~20 fps with the SDK trio.
-SDK_KO=${SDK:-<home>/projects/ipcam/AnyCloud39AV130_SDK_V1.03}/os/driver/external
+SDK_KO=$SDK/os/driver/external
 if ! cmp -s "$SDK_KO/ak_venc_adapter.ko" $OUT/ak/modules/ak_venc_adapter.ko; then
     # KEEP_STOCK_ISP=1: keep the unit's own ak_isp (only swap the encoder pair).
     # Testing on unit 2: the SDK ak_isp 1.0.16 with the unit's older sensor

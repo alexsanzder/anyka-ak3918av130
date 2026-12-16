@@ -1,8 +1,9 @@
 # gp5-firmware - custom local-RTSP firmware app for GNCC GP5 (AK3918AV130)
 # Builds against the AnyCloud39AV130 SDK using the ipcd x-tools uClibc toolchain.
 
-SDK   ?= <home>/projects/ipcam/AnyCloud39AV130_SDK_V1.03
-TOOL  ?= $(HOME)/.local/opt/x-tools-uclibc-armv5/arm-unknown-linux-uclibcgnueabi/bin
+# SDK checkout: defaults to a sibling directory, override with SDK=/path/to/AnyCloud39AV130_SDK_V1.03.
+# The cross compiler (arm-unknown-linux-uclibcgnueabi-gcc) must be on PATH, see README "Building".
+SDK   ?= $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../AnyCloud39AV130_SDK_V1.03)
 CROSS ?= arm-unknown-linux-uclibcgnueabi-
 CC      = $(CROSS)gcc
 STRIP   = $(CROSS)strip

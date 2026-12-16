@@ -27,8 +27,8 @@
  *   GET  /update  -> {"state": "idle|writing|verifying|rebooting|failed: ..."}
  *
  * Build (static, x-tools uClibc):
- *   ~/.local/opt/x-tools-uclibc-armv5/arm-unknown-linux-uclibcgnueabi/bin/\
- *     arm-unknown-linux-uclibcgnueabi-gcc -static -O2 -Wall -o gp5_webui gp5_webui.c
+ *   arm-unknown-linux-uclibcgnueabi-gcc -static -O2 -Wall -o gp5_webui gp5_webui.c -lm
+ * (or just `make gp5_webui`; the cross compiler must be on PATH)
  *
  * Env overrides (for local testing on the host):
  *   GP5_WEBUI_PORT  (default 80)

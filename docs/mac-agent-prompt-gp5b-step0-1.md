@@ -19,7 +19,7 @@ HARD SAFETY RULES
 SETUP
 1. Fetch the kit from the Linux host (use the ssh alias of the Linux build host that worked last time):
      mkdir -p ~/gp5-unit2/kit && cd ~/gp5-unit2/kit
-     scp <linux-host>:~/projects/gp5-firmware/unit2/gp5b-kit.tgz .
+     scp <linux-host>:<project-dir>/unit2/gp5b-kit.tgz .
      md5 gp5b-kit.tgz      # must be 65efe4b85011557acf4d68886d2404df
      tar xzf gp5b-kit.tgz
    Contents: gp5_tool.py, sensor_id/sensor_id.sh, sensor_id/i2c_id (ARM static binary).
@@ -55,7 +55,7 @@ DELIVER
    - Power the camera off, take out the SD card, copy sensor_id/result.txt from it (if
      present) as gp5b-sensor-result.txt, put the card back.
    - scp gp5b-restore-check.log gp5b-sensor.log gp5b-sensor-result.txt \
-         <linux-host>:~/projects/gp5-firmware/unit2/
+         <linux-host>:<project-dir>/unit2/
 
 REPORT BACK (quote real output, never guess):
    1. STEP 0 final RESTORE-CHECK line verbatim, and the backup CRC32 it printed.
